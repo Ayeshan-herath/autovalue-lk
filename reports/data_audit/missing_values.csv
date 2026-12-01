@@ -1,0 +1,44 @@
+dataset,column,missing_count,missing_percent
+historical,Unnamed: 0,0,0.0
+historical,Brand,0,0.0
+historical,Model,0,0.0
+historical,YOM,0,0.0
+historical,Engine (cc),0,0.0
+historical,Gear,0,0.0
+historical,Fuel Type,0,0.0
+historical,Millage(KM),0,0.0
+historical,Town,0,0.0
+historical,Date,0,0.0
+historical,Leasing,0,0.0
+historical,Condition,0,0.0
+historical,AIR CONDITION,0,0.0
+historical,POWER STEERING,0,0.0
+historical,POWER MIRROR,0,0.0
+historical,POWER WINDOW,0,0.0
+historical,Price,0,0.0
+feb_2026,title,0,0.0
+feb_2026,price,0,0.0
+feb_2026,make,0,0.0
+feb_2026,model,0,0.0
+feb_2026,yom,0,0.0
+feb_2026,mileage,0,0.0
+feb_2026,gear,0,0.0
+feb_2026,fuel_type,0,0.0
+feb_2026,options,0,0.0
+feb_2026,engine_cc,0,0.0
+feb_2026,details,0,0.0
+feb_2026,location,0,0.0
+feb_2026,contact,0,0.0
+feb_2026,url,0,0.0
+feb_2026,scrape_date,0,0.0
+may_2026,web_scraper_order,0,0.0
+may_2026,web_scraper_start_url,0,0.0
+may_2026,pagination,44,0.4025249291007227
+may_2026,data,0,0.0
+may_2026,price,0,0.0
+may_2026,data2,3,0.02744488152959473
+may_2026,data3,0,0.0
+may_2026,data4,0,0.0
+may_2026,data5,9935,90.88829933217455
+may_2026,data6,901,8.242612752721618
+may_2026,image,0,0.0

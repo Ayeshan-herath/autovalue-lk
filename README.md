@@ -1,2 +1,19 @@
-# autovalue-lk
-A machine learning project for used vehicle price prediction in Sri Lanka, featuring real-world dataset integration, regression models, price range estimation, anomaly detection, similar vehicle matching, SHAP explainability, and a modern Next.js frontend.
+# AutoValue LK
+
+AutoValue LK is a project for understanding Sri Lankan used passenger-vehicle **asking prices**, not transaction values. This repository currently contains Milestone 01 data acquisition and understanding only. Read [the data register](data/README.md), [audit](reports/data_audit/data_quality_summary.md), and [notebook](notebooks/01_data_understanding.ipynb). The local proposal and research notes are excluded from Git.
+
+## Setup
+
+From PowerShell in the repository root:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m ipykernel install --user --name autovalue-lk --display-name "Python (AutoValue LK)"
+jupyter lab
+```
+
+Choose **Python (AutoValue LK)** in Jupyter. If activation is restricted, use `.\.venv\Scripts\python.exe` directly. No project-local virtual environment existed at initialization; the audit used the existing Anaconda Python environment.
+
+Run `python -m pytest -q`. Run `python build_audit.py` to refresh the aggregate CSV reports and generate the notebook, then execute the notebook in Jupyter from the root or notebooks directory. This overwrites generated audit reports and the notebook; preserve manual changes first. Raw datasets are ignored by Git and must be acquired separately as described in the data register. Do not publish the data or notebook outputs containing listing details without verifying rights.

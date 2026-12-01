@@ -1,0 +1,5 @@
+dataset,path,source,available,rows,columns,collection_date,date_verification,license_status,sha256
+historical,data/raw/kaggle_historical.csv,Kaggle,True,9788.0,17.0,unknown,unknown; listing Date is not necessarily collection date,unverified,4208d2673cf4d9c8d3d6042dc8a1b97004671812441975f5879550059fbce1ab
+feb_2026,data/raw/riyasewana_feb_2026.csv,GitHub / Riyasewana,True,3525.0,15.0,2026-02-20,filename inferred; scrape_date column available,unverified,574d0dda866baacc3671b3f93a63ad276bad1fff2b4cf25bc2669b9d74fb231c
+may_2026,data/raw/riyasewana_may_2026.xlsx,GitHub / Riyasewana,True,10931.0,11.0,2026-05-29,filename inferred; not independently verified,unverified,57832afa8512368551b47658a3a52de6cd9dbf27bea83b6b3e0171223b57e757
+nov_2026_external,data/external/vehicles_nov_2026.json,seyone.dev,True,,,2026-11-23,source metadata assertion; not independently verified,unverified,03c1f84be5803108f52559e4e30743bc9e01f8441e2290f42c57a93ed102ba03

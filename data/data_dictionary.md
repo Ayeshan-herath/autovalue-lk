@@ -1,0 +1,16 @@
+# Preliminary data dictionary
+
+Mappings are hypotheses based on observed column names and samples, not an integration schema. Full observed columns and dtypes are in [feature_compatibility.csv](../reports/data_audit/feature_compatibility.csv). Missing features are not assumed to be present in free text.
+
+| Concept | Historical | February | May | Notes |
+|---|---|---|---|---|
+| Make / model | `Brand`, `Model` | `make`, `model` | Embedded in `data` title | May extraction and February model variants need validation. |
+| Year | `YOM` | `yom` | `data2` | May meaning inferred from samples; verify. |
+| Asking price | `Price` | `price` | `price` | Historical numeric scale and currency unverified; May contains formatted and non-numeric text. |
+| Engine capacity | `Engine (cc)` | `engine_cc` | Not separately observed | February field is text; verify units. |
+| Transmission / fuel | `Gear`, `Fuel Type` | `gear`, `fuel_type` | Not separately observed | Categories may differ. |
+| Mileage / location | `Millage(KM)`, `Town` | `mileage`, `location` | Combined in `data3` | February strings and May combined text need unit and encoding checks. |
+| Condition | `Condition` | No separate field | No separate field | Do not infer condition from missing fields. |
+| Listing / collection date | `Date` | `scrape_date` | Date fragments in text | Listing date differs from collection date; fragments may omit year. |
+| Listing identity | `Unnamed: 0` is a row index, not confirmed ad ID | `url` | No ad URL identified; scraper order is not a verified ad ID | Scraper start URLs refer to search pages. |
+| Additional fields | leasing and equipment flags | options, details, contact | scraper metadata, image and other data fields | Contact and free text can contain personal information. |

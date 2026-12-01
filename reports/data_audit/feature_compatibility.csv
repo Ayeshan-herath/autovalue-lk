@@ -1,0 +1,44 @@
+dataset,actual_column,dtype,proposed_name,caveat
+historical,Unnamed: 0,int64,,provisional; inspect semantics and units
+historical,Brand,object,make,provisional; inspect semantics and units
+historical,Model,object,model,provisional; inspect semantics and units
+historical,YOM,int64,year,provisional; inspect semantics and units
+historical,Engine (cc),float64,engine_cc,provisional; inspect semantics and units
+historical,Gear,object,transmission,provisional; inspect semantics and units
+historical,Fuel Type,object,fuel_type,provisional; inspect semantics and units
+historical,Millage(KM),float64,mileage,provisional; inspect semantics and units
+historical,Town,object,location,provisional; inspect semantics and units
+historical,Date,object,advertisement_date,provisional; inspect semantics and units
+historical,Leasing,object,,provisional; inspect semantics and units
+historical,Condition,object,condition,provisional; inspect semantics and units
+historical,AIR CONDITION,object,,provisional; inspect semantics and units
+historical,POWER STEERING,object,,provisional; inspect semantics and units
+historical,POWER MIRROR,object,,provisional; inspect semantics and units
+historical,POWER WINDOW,object,,provisional; inspect semantics and units
+historical,Price,float64,price,provisional; inspect semantics and units
+feb_2026,title,object,listing_title,provisional; inspect semantics and units
+feb_2026,price,int64,price,provisional; inspect semantics and units
+feb_2026,make,object,make,provisional; inspect semantics and units
+feb_2026,model,object,model,provisional; inspect semantics and units
+feb_2026,yom,int64,year,provisional; inspect semantics and units
+feb_2026,mileage,object,mileage,provisional; inspect semantics and units
+feb_2026,gear,object,transmission,provisional; inspect semantics and units
+feb_2026,fuel_type,object,fuel_type,provisional; inspect semantics and units
+feb_2026,options,object,,provisional; inspect semantics and units
+feb_2026,engine_cc,object,engine_cc,provisional; inspect semantics and units
+feb_2026,details,object,,provisional; inspect semantics and units
+feb_2026,location,object,location,provisional; inspect semantics and units
+feb_2026,contact,object,,provisional; inspect semantics and units
+feb_2026,url,object,advertisement_url,provisional; inspect semantics and units
+feb_2026,scrape_date,object,collection_date,provisional; inspect semantics and units
+may_2026,web_scraper_order,object,,provisional; inspect semantics and units
+may_2026,web_scraper_start_url,object,,provisional; inspect semantics and units
+may_2026,pagination,object,,provisional; inspect semantics and units
+may_2026,data,object,listing_title,provisional; inspect semantics and units
+may_2026,price,object,price,provisional; inspect semantics and units
+may_2026,data2,float64,year,provisional; inspect semantics and units
+may_2026,data3,object,location_mileage_text,provisional; inspect semantics and units
+may_2026,data4,object,,provisional; inspect semantics and units
+may_2026,data5,object,,provisional; inspect semantics and units
+may_2026,data6,object,,provisional; inspect semantics and units
+may_2026,image,object,,provisional; inspect semantics and units
