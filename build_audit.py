@@ -75,4 +75,9 @@ md('## 11. Preliminary suitability\nAssess record counts, price parsability, com
 md('## 12. Independent evaluation protection\nThe November source is held separately as a future independent evaluation candidate. Its labels, feature distributions and aggregates must not guide cleaning thresholds, feature or model selection, or tuning. Verify provenance, overlap and rights before final evaluation.')
 md('## 13. Findings and recommendations\nThe above measured outputs and audit files are the evidence. Structured historical and February data are integration candidates after rights, units, dates, vehicle scope and duplicates are resolved; May is a conditional candidate requiring validated extraction. Feasibility remains provisional until those issues and independent evaluation overlap are resolved. Missing datasets must not be inferred from this narrative.')
 nb.metadata = {'kernelspec': {'display_name':'Python 3', 'language':'python', 'name':'python3'}, 'language_info': {'name':'python'}}
-nbf.write(nb, ROOT/'notebooks/01_data_understanding.ipynb')
+notebook_path = ROOT/'notebooks/01_data_understanding.ipynb'
+if notebook_path.exists():
+    previous = nbf.read(notebook_path, as_version=4)
+    nb.cells.extend(cell for cell in previous.cells
+                    if cell.cell_type == 'markdown' and cell.source.startswith('# Milestone 02:'))
+nbf.write(nb, notebook_path)

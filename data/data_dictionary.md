@@ -6,7 +6,7 @@ Mappings are hypotheses based on observed column names and samples, not an integ
 |---|---|---|---|---|
 | Make / model | `Brand`, `Model` | `make`, `model` | Embedded in `data` title | May extraction and February model variants need validation. |
 | Year | `YOM` | `yom` | `data2` | May meaning inferred from samples; verify. |
-| Asking price | `Price` | `price` | `price` | Historical numeric scale and currency unverified; May contains formatted and non-numeric text. |
+| Asking price | `Price` | `price` | `price` | Owner specifies historical values are in LKR lakhs (multiply by 100,000); publisher confirmation remains outstanding. May contains formatted and non-numeric text. |
 | Engine capacity | `Engine (cc)` | `engine_cc` | Not separately observed | February field is text; verify units. |
 | Transmission / fuel | `Gear`, `Fuel Type` | `gear`, `fuel_type` | Not separately observed | Categories may differ. |
 | Mileage / location | `Millage(KM)`, `Town` | `mileage`, `location` | Combined in `data3` | February strings and May combined text need unit and encoding checks. |
