@@ -71,6 +71,9 @@ import pytest
 
 from src.preprocessing import map_record
 from src.preprocessing import prepare_source, prepare_datasets
+from src.preprocessing import grouped_splits
+from src.preprocessing import fit_model_preprocessing, VehicleFeatureCleaner
+from src.data_validation import validate_combined, overlap_summary, training_quality_flags
 
 
 def historical():
@@ -169,3 +172,127 @@ def test_combined_pipeline_keeps_same_vehicle_keys_and_excludes_may(tmp_path):
     prepare_datasets(tmp_path, as_of_year=2026)
     assert (tmp_path/'data/processed/combined_candidates.csv').read_bytes() == first_output
     assert 'private' not in first_output.decode()
+
+
+def validation_fixture():
+    row = {'source_record_id': 'a', 'source': 'historical', 'source_sha256': 'a'*64,
+           'source_row_position': 0, 'split': 'train', 'split_group': 'g1', 'decision': 'candidate',
+           'make': 'example', 'model': 'model-x', 'year': 2020, 'price_lkr': 2500000,
+           'engine_cc': 1000, 'mileage_km': 1000, 'fuel_type': 'petrol',
+           'transmission': 'manual', 'location': 'example', 'condition': 'used'}
+    return pd.DataFrame([row])
+
+
+def test_validation_detects_changed_lineage_and_split_leakage():
+    frame = validation_fixture()
+    ledger = frame[['source_record_id','source','source_sha256','source_row_position','decision']].copy()
+    assert validate_combined(frame, ledger).passed.all()
+    frame.loc[0, 'source_row_position'] = 999
+    checks = validate_combined(frame, ledger).set_index('check')
+    assert not checks.loc['lineage_record_mismatch', 'passed']
+    leaked = pd.concat([frame, frame.assign(source_record_id='b', split='test')], ignore_index=True)
+    checks = validate_combined(leaked, ledger).set_index('check')
+    assert checks.loc['groups_crossing_splits', 'failures'] == 1
+
+
+def test_canonical_alias_risk_is_detected_without_using_targets():
+    frame = validation_fixture()
+    other = frame.assign(source_record_id='b', source='feb_2026', split='test',
+                         split_group='g2', model='Model X', price_lkr=999999999)
+    result = overlap_summary(pd.concat([frame, other], ignore_index=True))
+    assert result['canonical_model_year_groups_crossing_splits'] == 1
+    other['model'] = 'model-x'
+    result = overlap_summary(pd.concat([frame, other], ignore_index=True))
+    assert result['complete_feature_signatures_crossing_splits'] == 1
+    assert result['complete_feature_signatures_crossing_sources'] == 1
+
+
+def test_quality_flags_review_corruption_without_mutating_training_data():
+    frame = validation_fixture().assign(engine_cc=700000000, mileage_km=2000000000, price_lkr=2025)
+    before = frame.copy(deep=True)
+    flags = training_quality_flags(frame, as_of_year=2026)
+    assert flags.iloc[0]['engine_outside_review_range_1_to_10000_cc']
+    assert flags.iloc[0]['mileage_outside_review_range_0_to_1m_km']
+    assert flags.iloc[0]['price_outside_review_range_100k_to_100m']
+    pd.testing.assert_frame_equal(frame, before)
+    with pytest.raises(ValueError, match='training partition'):
+        training_quality_flags(frame.assign(split='test'), as_of_year=2026)
+
+
+def test_alias_groups_coalesce_without_promoting_training_rows_to_holdout():
+    import hashlib
+    frame = pd.DataFrame({'make':['example']*40, 'model':['model-x' + '-'*i for i in range(40)], 'year':[2020]*40})
+    legacy_hash = frame.astype(str).apply(lambda row: hashlib.sha256('|'.join(row).encode()).hexdigest(), axis=1)
+    legacy_train = legacy_hash.map(lambda key: int(key[:16],16)/16**16 < .70)
+    assert legacy_train.any()
+    result = grouped_splits(frame)
+    assert result.split_group.nunique() == 1
+    assert result['split'].eq('train').all()
+    assert result.loc[legacy_train,'split'].eq('train').all()
+
+
+def model_fixture():
+    base = validation_fixture().iloc[0].to_dict()
+    rows = []
+    for i, split in enumerate(['train','train','validation','test']):
+        rows.append({**base, 'source_record_id':str(i), 'split_group':str(i), 'split':split,
+                     'year':2010+i, 'engine_cc':1000+i*1000, 'mileage_km':10000+i*1000})
+    return pd.DataFrame(rows)
+
+
+def test_model_preprocessing_fits_training_only_and_handles_unseen_categories():
+    import numpy as np
+    frame = model_fixture()
+    frame.loc[2:, 'engine_cc'] = 9999
+    frame.loc[2:, 'model'] = 'unseen vehicle'
+    frame.loc[2:, 'location'] = None
+    before = frame.copy(deep=True)
+    prep, matrices, targets, decisions = fit_model_preprocessing(frame, as_of_year=2026)
+    stats = prep.named_steps['columns'].named_transformers_['numeric'].named_steps['imputer'].statistics_
+    assert stats.tolist() == [2010.5,1500,10500]
+    encoder = prep.named_steps['columns'].named_transformers_['categorical'].named_steps['encoder']
+    assert 'unseenvehicle' not in encoder.categories_[1]
+    assert len({matrix.shape[1] for matrix in matrices.values()}) == 1
+    assert all(np.isfinite(matrix.data).all() for matrix in matrices.values())
+    assert targets['validation'].index.tolist() == ['2']
+    assert all('price_lkr' not in name and 'source' not in name for name in prep.get_feature_names_out())
+    assert decisions.decision.eq('model_candidate').all()
+    pd.testing.assert_frame_equal(frame, before)
+
+
+def test_domain_cleaning_preserves_zero_mileage_and_imputes_optional_corruption():
+    import numpy as np
+    frame = model_fixture()
+    frame.loc[0, 'engine_cc'] = 700000000
+    frame.loc[0, 'mileage_km'] = 2000000000
+    frame.loc[1, 'mileage_km'] = 0
+    cleaned = VehicleFeatureCleaner(as_of_year=2026).fit_transform(frame)
+    assert np.isnan(cleaned.loc[0,'engine_cc']) and np.isnan(cleaned.loc[0,'mileage_km'])
+    assert cleaned.loc[1,'mileage_km'] == 0
+    assert set(cleaned.columns) == set(['make','model','year','engine_cc','mileage_km','fuel_type','transmission','location'])
+
+
+def test_model_row_quarantine_preserves_split_and_ledger():
+    frame = model_fixture()
+    frame.loc[0, 'condition'] = 'new'
+    frame.loc[2, 'price_lkr'] = 2025
+    _,matrices,targets,ledger = fit_model_preprocessing(frame,as_of_year=2026)
+    assert ledger.decision.tolist() == ['review','model_candidate','review','model_candidate']
+    assert ledger['split'].tolist() == frame['split'].tolist()
+    assert matrices['train'].shape[0] == len(targets['train']) == 1
+    assert matrices['validation'].shape[0] == 0
+
+
+def test_all_missing_training_optional_features_and_serialization(tmp_path):
+    import joblib
+    import numpy as np
+    frame=model_fixture()
+    frame['engine_cc']=np.nan
+    frame['location']=None
+    prep,matrices,_,_=fit_model_preprocessing(frame,as_of_year=2026)
+    path=tmp_path/'preprocessor.joblib'
+    joblib.dump(prep,path)
+    restored=joblib.load(path)
+    result=restored.transform(frame.loc[frame['split'].eq('test')])
+    result=result.toarray() if hasattr(result,'toarray') else result
+    np.testing.assert_allclose(result,matrices['test'].toarray())

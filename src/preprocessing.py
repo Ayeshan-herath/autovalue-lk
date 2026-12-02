@@ -5,6 +5,14 @@ import hashlib
 from pathlib import Path
 
 import pandas as pd
+import numpy as np
+from scipy import sparse
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.utils.validation import check_is_fitted
 
 from src.data_loader import load_data
 from src.data_validation import TRAINING_PATHS
@@ -208,12 +216,7 @@ def prepare_datasets(root, *, as_of_year):
     ledger = pd.concat(ledgers, ignore_index=True)
     combined = staged.loc[staged.decision.eq('candidate')].copy()
     combined['year'] = combined['year'].astype('Int64')
-    # Conservative grouping key for future split design; not a vehicle identity.
-    combined['split_group'] = combined[['make', 'model', 'year']].astype(str).apply(
-        lambda row: hashlib.sha256('|'.join(row).encode()).hexdigest(), axis=1)
-    # Stable 70/15/15 allocation of groups; row proportions can differ.
-    scores = combined['split_group'].map(lambda key: int(key[:16], 16) / 16**16)
-    combined['split'] = scores.map(lambda score: 'train' if score < .70 else 'validation' if score < .85 else 'test')
+    combined[['split_group', 'split']] = grouped_splits(combined)
     for folder in ['interim', 'processed']:
         target = (root / 'data' / folder).resolve()
         if not target.is_relative_to(root / 'data'):
@@ -222,3 +225,148 @@ def prepare_datasets(root, *, as_of_year):
     combined.to_csv(root/'data/processed/combined_candidates.csv', index=False)
     ledger.to_csv(root/'data/interim/preparation_ledger.csv', index=False)
     return combined, pd.DataFrame(summary), ledger
+
+
+def grouped_splits(frame):
+    """Coalesce punctuation aliases without moving former training rows out.
+
+    Retain the original 70/15/15 hash proposal, then assign every canonical
+    group to its earliest development partition (train, validation, test).
+    These are conservative model/year groups, not verified vehicle identities.
+    """
+    original = frame[['make','model','year']].astype(str).apply(
+        lambda row: hashlib.sha256('|'.join(row).encode()).hexdigest(), axis=1)
+    scores = original.map(lambda key: int(key[:16], 16) / 16**16)
+    priority = scores.map(lambda s: 0 if s < .70 else 1 if s < .85 else 2)
+    canonical = frame[['make','model']].astype('string').apply(
+        lambda s: s.str.casefold().str.replace(r'[^a-z0-9]', '', regex=True))
+    canonical['year'] = frame['year'].astype('Int64').astype(str)
+    groups = canonical.apply(lambda row: hashlib.sha256('|'.join(row).encode()).hexdigest(), axis=1)
+    priority = priority.groupby(groups).transform('min')
+    return pd.DataFrame({'split_group': groups,
+                         'split': priority.map({0:'train', 1:'validation', 2:'test'})}, index=frame.index)
+
+
+NUMERIC_FEATURES = ['year', 'engine_cc', 'mileage_km']
+CATEGORICAL_FEATURES = ['make', 'model', 'fuel_type', 'transmission', 'location']
+MODEL_FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
+
+
+def model_row_decisions(frame, *, as_of_year):
+    """Park records needing target/scope confirmation, without changing splits.
+
+    The LKR 100k–100m range is the provisional EDA review range, not a claim
+    of a valid market-price boundary. Unknown condition is retained explicitly;
+    this does not verify that the vehicle is used or in passenger-car scope.
+    """
+    required = set(MODEL_FEATURES + ['price_lkr','condition','split','split_group','source_record_id'])
+    if required - set(frame.columns):
+        raise ValueError(f'Missing preprocessing columns: {sorted(required - set(frame.columns))}')
+    if frame.source_record_id.isna().any() or frame.source_record_id.duplicated().any():
+        raise ValueError('Unique source record identifiers are required')
+    if not frame['split'].isin(['train','validation','test']).all():
+        raise ValueError('Invalid split assignment')
+    if 'source' in frame and not frame.source.isin(['historical','feb_2026']).all():
+        raise ValueError('Only historical and February candidates are supported')
+    if frame.split_group.isna().any() or frame.groupby('split_group')['split'].nunique().gt(1).any():
+        raise ValueError('Split groups must be present and cannot cross partitions')
+    price = pd.to_numeric(frame.price_lkr, errors='coerce')
+    year = pd.to_numeric(frame.year, errors='coerce')
+    flags = pd.DataFrame({
+        'price_requires_confirmation': ~np.isfinite(price) | ~price.between(100_000,100_000_000),
+        'year_requires_confirmation': ~np.isfinite(year) | ~year.between(1886,as_of_year) | year.mod(1).ne(0),
+        'known_condition_not_used': frame.condition.map(_text).notna() & frame.condition.map(_text).ne('used'),
+        'missing_make_or_model': frame.make.map(lambda v: not re.sub(r'[^a-z0-9]', '', _text(v) or '')) |
+                                 frame.model.map(lambda v: not re.sub(r'[^a-z0-9]', '', _text(v) or '')),
+    }, index=frame.index)
+    decisions = frame[['source_record_id','split','split_group']].copy()
+    decisions['decision'] = np.where(flags.any(axis=1), 'review', 'model_candidate')
+    decisions['reasons'] = flags.apply(lambda row: '|'.join(row.index[row]), axis=1)
+    return decisions
+
+
+class VehicleFeatureCleaner(TransformerMixin, BaseEstimator):
+    """Select feature columns and apply fixed, documented domain rules.
+
+    No parameters are estimated here. Zero mileage is retained; non-positive
+    engines and engine >10,000 cc / mileage >1,000,000 km become missing for
+    this provisional passenger-car pipeline. No specification is guessed.
+    """
+    def __init__(self, *, as_of_year=2026):
+        self.as_of_year = as_of_year
+
+    def fit(self, X, y=None):
+        self.n_features_in_ = X.shape[1]
+        self.feature_names_in_ = np.asarray(X.columns, dtype=object)
+        self.transform(X)
+        return self
+
+    def transform(self, X):
+        check_is_fitted(self, 'feature_names_in_')
+        if set(MODEL_FEATURES) - set(X.columns):
+            raise ValueError('All model feature columns must be supplied; optional values may be missing')
+        result = X[MODEL_FEATURES].copy()
+        for col in NUMERIC_FEATURES:
+            result[col] = pd.to_numeric(result[col], errors='coerce').astype(float)
+            result.loc[~np.isfinite(result[col]), col] = np.nan
+        if (result.year.isna() | ~result.year.between(1886,self.as_of_year) | result.year.mod(1).ne(0)).any():
+            raise ValueError('A valid integer manufacturing year is required')
+        result.loc[~result.engine_cc.between(1,10_000), 'engine_cc'] = np.nan
+        result.loc[~result.mileage_km.between(0,1_000_000), 'mileage_km'] = np.nan
+        for col in CATEGORICAL_FEATURES:
+            result[col] = result[col].map(_text)
+            if col in ['make','model']:
+                result[col] = result[col].map(lambda v: re.sub(r'[^a-z0-9]', '', v) if v is not None else None)
+                if result[col].isna().any() or result[col].eq('').any():
+                    raise ValueError(f'A valid {col} is required')
+            result[col] = result[col].astype(object).where(result[col].notna(), np.nan)
+        return result
+
+    def get_feature_names_out(self, input_features=None):
+        check_is_fitted(self, 'feature_names_in_')
+        return np.asarray(MODEL_FEATURES, dtype=object)
+
+
+def build_model_preprocessor(*, as_of_year):
+    """Build an unfitted transformer; refit inside folds if cross-validating."""
+    numeric = Pipeline([
+        ('imputer', SimpleImputer(strategy='median', add_indicator=True, keep_empty_features=True)),
+        ('scaler', StandardScaler()),
+    ])
+    categorical = Pipeline([
+        ('imputer', SimpleImputer(strategy='constant', fill_value='__missing__', keep_empty_features=True)),
+        ('encoder', OneHotEncoder(handle_unknown='ignore', sparse_output=True)),
+    ])
+    return Pipeline([
+        ('clean', VehicleFeatureCleaner(as_of_year=as_of_year)),
+        ('columns', ColumnTransformer([
+            ('numeric', numeric, NUMERIC_FEATURES),
+            ('categorical', categorical, CATEGORICAL_FEATURES),
+        ], remainder='drop', sparse_threshold=1.0)),
+    ])
+
+
+def fit_model_preprocessing(frame, *, as_of_year):
+    """Fit only training features, then transform fixed validation/test splits.
+
+    Returns the fitted transformer, sparse matrices, aligned LKR targets, and
+    a decision ledger. No regression model is fitted and no files are read.
+    """
+    decisions = model_row_decisions(frame, as_of_year=as_of_year)
+    usable = frame.loc[decisions.decision.eq('model_candidate')]
+    train = usable.loc[usable['split'].eq('train')]
+    if train.empty:
+        raise ValueError('No eligible training records remain')
+    preprocessor = build_model_preprocessor(as_of_year=as_of_year)
+    preprocessor.fit(train[MODEL_FEATURES])
+    width = len(preprocessor.get_feature_names_out())
+    matrices, targets = {}, {}
+    for split in ['train','validation','test']:
+        part = usable.loc[usable['split'].eq(split)]
+        matrices[split] = (sparse.csr_matrix(preprocessor.transform(part[MODEL_FEATURES]))
+                           if len(part) else sparse.csr_matrix((0,width)))
+        targets[split] = pd.Series(pd.to_numeric(part.price_lkr).to_numpy(),
+                                   index=part.source_record_id, name='price_lkr')
+        if not np.isfinite(matrices[split].data).all():
+            raise ValueError(f'Non-finite transformed values in {split}')
+    return preprocessor, matrices, targets, decisions

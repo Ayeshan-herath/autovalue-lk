@@ -4,6 +4,10 @@ AutoValue LK is a project for understanding Sri Lankan used passenger-vehicle **
 
 The [preparation notebook](notebooks/02_data_preparation.ipynb) combines historical and February records into a local candidate file with full LKR prices and a row-level decision ledger. May remains under review pending validated extraction. Raw datasets and generated CSVs are ignored by Git. Source rights and passenger-car scope remain unresolved, so the candidate file is not yet a validated training release. Run `python -m src.data_validation` for the aggregate source audit.
 
+The [EDA notebook](notebooks/03_eda_and_validation.ipynb) explores training records, checks lineage and feature-only split overlap, and reports values requiring review. Run notebook 02 before notebook 03. Canonical punctuation/spacing aliases stay in one partition, with train taking precedence over validation and test. EDA does not remove flagged rows or fit a model.
+
+The [model preprocessing notebook](notebooks/04_model_preprocessing.ipynb) parks target/scope review records, sanitizes optional specifications, and fits imputation, scaling and sparse one-hot encoding on training features only. It transforms the fixed validation/test partitions and saves a local `models/preprocessor.joblib` plus an ignored decision ledger. No regression model is trained. Eight input features currently produce 1,772 encoded columns; no source identifiers, split labels or target values are included in those features. Refit preprocessing inside each training fold if using cross-validation.
+
 ## Setup
 
 From PowerShell in the repository root:

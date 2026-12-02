@@ -25,3 +25,4 @@ reports/data_audit/*.executed.ipynb
 *.pickle
 *.joblib
 *.onnx
+output/
