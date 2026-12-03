@@ -73,6 +73,7 @@ from src.preprocessing import map_record
 from src.preprocessing import prepare_source, prepare_datasets
 from src.preprocessing import grouped_splits
 from src.preprocessing import fit_model_preprocessing, VehicleFeatureCleaner
+from src.data_validation import advertisement_hash, adapt_november_listings, external_overlap_status
 from src.data_validation import validate_combined, overlap_summary, training_quality_flags
 
 
@@ -296,3 +297,48 @@ def test_all_missing_training_optional_features_and_serialization(tmp_path):
     result=restored.transform(frame.loc[frame['split'].eq('test')])
     result=result.toarray() if hasattr(result,'toarray') else result
     np.testing.assert_allclose(result,matrices['test'].toarray())
+
+
+def external_fixture(**changes):
+    return {'id':'test-1','platform':'Test','model':'Toyota Vitz','modelYear':2015,
+            'priceLkr':2500000,'mileageKm':80000,'condition':'Used','fuel':'Petrol',
+            'district':'Example','url':'https://example.test/ads/1','sellerLabel':'private',
+            'title':'private free text',**changes}
+
+
+def test_external_adapter_uses_structured_prefix_and_explicit_units_only():
+    result=adapt_november_listings([external_fixture()],known_makes=['toyota'],as_of_year=2026)
+    row=result.iloc[0]
+    assert row['make']=='toyota' and row['model']=='vitz' and row.price_lkr==2500000
+    assert row.decision=='eligible' and pd.isna(row.engine_cc) and pd.isna(row.transmission)
+    assert 'title' not in result and 'sellerLabel' not in result and 'url' not in result
+    bad=adapt_november_listings([external_fixture(model=None,title='Toyota Vitz')],known_makes=['toyota'],as_of_year=2026)
+    assert bad.iloc[0].decision=='review'
+    assert 'missing_structured_make_or_model' in bad.iloc[0].reasons
+
+
+def test_external_price_and_condition_rules_do_not_invent_targets():
+    records=[external_fixture(priceLkr=None),external_fixture(id='2',url=None,condition='Brand New'),
+             external_fixture(id='3',url=None,priceLkr=1),external_fixture(id='4',url=None,condition=None)]
+    result=adapt_november_listings(records,known_makes=['toyota'],as_of_year=2026)
+    assert result.decision.tolist()==['review','review','review','eligible']
+    assert pd.isna(result.iloc[0].price_lkr)
+
+
+def test_external_identity_deduplication_and_conflicting_prices():
+    result=adapt_november_listings([external_fixture(),external_fixture()],known_makes=['toyota'],as_of_year=2026)
+    assert result.decision.tolist()==['eligible','duplicate']
+    result=adapt_november_listings([external_fixture(),external_fixture(priceLkr=3000000)],known_makes=['toyota'],as_of_year=2026)
+    assert result.decision.eq('review').all()
+    assert result.reasons.str.contains('conflicting_advertisement_prices').all()
+    assert advertisement_hash('https://www.example.test/ads/1/?x=1')==advertisement_hash('http://example.test/ads/1')
+
+
+def test_external_overlap_is_feature_only_and_incomplete_linkage_is_unknown():
+    external=adapt_november_listings([external_fixture(priceLkr=9000000),
+        external_fixture(id='2',url='https://example.test/ads/2',mileageKm=None)],known_makes=['toyota'],as_of_year=2026)
+    existing=pd.DataFrame({'make':['Toyota'],'model':['Vitz'],'year':[2015],'mileage_km':[80000]})
+    status=external_overlap_status(external,existing)
+    assert status.tolist()==['possible_vehicle_key_match','overlap_unassessed']
+    status=external_overlap_status(external,existing,known_advertisement_hashes=[external.iloc[1].advertisement_hash])
+    assert status.iloc[1]=='advertisement_identity_match'

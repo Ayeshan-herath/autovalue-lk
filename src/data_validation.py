@@ -1,6 +1,11 @@
 """Non-destructive helpers for exploratory data quality checks."""
 from pathlib import Path
 import json
+import hashlib
+import re
+from urllib.parse import urlsplit
+
+import numpy as np
 
 import pandas as pd
 from src.data_loader import load_data
@@ -161,6 +166,111 @@ def training_quality_flags(train, *, as_of_year):
         'zero_mileage_requires_review': n.mileage_km.eq(0),
         'condition_not_used': train.condition.notna() & ~train.condition.eq('used'),
     }, index=train.index)
+
+
+def advertisement_hash(url=None, *, platform=None, ad_id=None):
+    """Privacy-preserving identity; strip URL queries/fragments, never fetch."""
+    if isinstance(url, str):
+        try:
+            parsed = urlsplit(url.strip())
+        except ValueError:
+            parsed = urlsplit('')
+        if parsed.scheme.lower() in {'http', 'https'} and parsed.netloc:
+            host = parsed.netloc.casefold().removeprefix('www.')
+            key = 'url:' + host + parsed.path.rstrip('/')
+            return hashlib.sha256(key.encode()).hexdigest()
+    if isinstance(platform, str) and platform.strip() and isinstance(ad_id, (str, int)) and str(ad_id).strip():
+        return hashlib.sha256(f'id:{str(platform).casefold()}:{ad_id}'.encode()).hexdigest()
+    return None
+
+
+def adapt_november_listings(records, *, known_makes, as_of_year):
+    """Map the observed structured listing schema under the frozen protocol.
+
+    Make is read from the explicit manufacturer prefix in structured `model`,
+    never from free-text title. priceLkr/mileageKm have explicit units. Engine
+    and transmission are absent in this schema and stay missing. No aggregate
+    model summaries, seller fields or personal contact values are returned.
+    """
+    makes = sorted({str(v).strip().casefold() for v in known_makes if pd.notna(v)}, key=len, reverse=True)
+    rows = []
+    def number(value):
+        if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool):
+            return float(value) if np.isfinite(value) else np.nan
+        return np.nan
+    def text(value):
+        return re.sub(r'\s+', ' ', value).strip().casefold() if isinstance(value, str) and value.strip() else None
+    for pos, record in enumerate(records):
+        structured = text(record.get('model'))
+        make = next((m for m in makes if structured and structured.startswith(m + ' ')), None)
+        model = structured[len(make):].strip() if make else None
+        price = number(record.get('priceLkr'))
+        year = number(record.get('modelYear'))
+        mileage = number(record.get('mileageKm'))
+        if not 0 <= mileage <= 1_000_000:
+            mileage = np.nan
+        condition = text(record.get('condition'))
+        reasons = []
+        if not make or not model:
+            reasons.append('missing_structured_make_or_model')
+        if not np.isfinite(year) or not year.is_integer() or not 1886 <= year <= as_of_year:
+            reasons.append('invalid_or_missing_year')
+        if not np.isfinite(price) or not 100_000 <= price <= 100_000_000:
+            reasons.append('price_requires_confirmation')
+        if condition is not None and condition != 'used':
+            reasons.append('known_condition_not_used')
+        rows.append({
+            'external_record_id': f'nov:{pos}', 'source_row_position': pos,
+            'platform': text(record.get('platform')), 'make': make, 'model': model,
+            'year': year, 'engine_cc': np.nan, 'mileage_km': mileage,
+            'fuel_type': text(record.get('fuel')), 'transmission': np.nan,
+            'location': text(record.get('district')), 'condition': condition,
+            'price_lkr': price, 'publisher_price_status': text(record.get('priceStatus')),
+            'advertisement_hash': advertisement_hash(record.get('url'), platform=record.get('platform'), ad_id=record.get('id')),
+            'decision': 'review' if reasons else 'eligible', 'reasons': '|'.join(reasons),
+        })
+    frame = pd.DataFrame(rows)
+    if frame.empty:
+        raise ValueError('No individual November listing records available')
+    valid_identity = frame.advertisement_hash.notna()
+    conflicts = frame.loc[valid_identity].groupby('advertisement_hash').price_lkr.nunique(dropna=False)
+    conflicting = frame.advertisement_hash.isin(conflicts[conflicts.gt(1)].index)
+    repeated = valid_identity & frame.advertisement_hash.duplicated(keep='first')
+    frame.loc[conflicting, 'decision'] = 'review'
+    frame.loc[conflicting, 'reasons'] = frame.loc[conflicting, 'reasons'].map(lambda s: '|'.join(filter(None, [s,'conflicting_advertisement_prices'])))
+    frame.loc[repeated & ~conflicting, 'decision'] = 'duplicate'
+    frame.loc[repeated & ~conflicting, 'reasons'] = 'repeated_advertisement_identity'
+    return frame
+
+
+def external_overlap_status(external, existing, *, known_advertisement_hashes=()):
+    """Feature-only overlap candidates; a non-match is not proven independence."""
+    def keys(frame):
+        result = []
+        for row in frame[['make','model','year','mileage_km']].itertuples(index=False):
+            make = re.sub(r'[^a-z0-9]', '', str(row.make).casefold()) if pd.notna(row.make) else ''
+            model = re.sub(r'[^a-z0-9]', '', str(row.model).casefold()) if pd.notna(row.model) else ''
+            year = pd.to_numeric(row.year, errors='coerce')
+            mileage = pd.to_numeric(row.mileage_km, errors='coerce')
+            if make and model and pd.notna(year) and pd.notna(mileage) and 0 <= mileage <= 1_000_000:
+                result.append((make,model,float(year),float(mileage)))
+            else:
+                result.append(None)
+        return result
+    existing_keys = set(keys(existing)) - {None}
+    hashes = set(known_advertisement_hashes) - {None}
+    statuses = []
+    for identity, key in zip(external.advertisement_hash, keys(external)):
+        if identity is not None and pd.notna(identity) and identity in hashes:
+            status = 'advertisement_identity_match'
+        elif key is not None and key in existing_keys:
+            status = 'possible_vehicle_key_match'
+        elif key is not None and pd.notna(identity):
+            status = 'no_detected_overlap'
+        else:
+            status = 'overlap_unassessed'
+        statuses.append(status)
+    return pd.Series(statuses, index=external.index, name='overlap_status')
 
 
 if __name__ == '__main__':

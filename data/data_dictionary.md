@@ -14,3 +14,7 @@ Mappings are hypotheses based on observed column names and samples, not an integ
 | Listing / collection date | `Date` | `scrape_date` | Date fragments in text | Listing date differs from collection date; fragments may omit year. |
 | Listing identity | `Unnamed: 0` is a row index, not confirmed ad ID | `url` | No ad URL identified; scraper order is not a verified ad ID | Scraper start URLs refer to search pages. |
 | Additional fields | leasing and equipment flags | options, details, contact | scraper metadata, image and other data fields | Contact and free text can contain personal information. |
+
+## Frozen November evaluation mapping
+
+Individual records are in `listings`. The structured `model` contains an explicit manufacturer prefix; split it using known training manufacturer labels without parsing free-text titles. `modelYear` maps to year, `priceLkr` is full LKR, `mileageKm` is km, `fuel` maps to fuel type and `district` to location. Engine and transmission are absent and remain missing for the frozen imputer/encoder. Keep condition missingness explicit. Advertisement identifiers are hashed for overlap checks and are not model inputs. Seller labels and titles are omitted from mapped outputs. These mappings support a limited snapshot evaluation, not a new training source or verified reuse permission.
